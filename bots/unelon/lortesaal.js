@@ -4,7 +4,7 @@ const wish = (id) => WISH[id] || 0;
 const EDGE = 4; // så tæt på cirklens kant kører den indad
 
 export default {
-  name: 'Straffefar',
+  name: 'Skattefar',
   about: 'En gammel mand, der lugter',
   color: '#9fb4bd',
 
@@ -50,6 +50,22 @@ export default {
     kit.box({ size: [0.12, 0.025, 0.03], at: [0, 1.435, 0.465], color: '#5c2f2a' });
     for (const y of [1.77, 1.81]) {
       kit.tube({ points: [[-0.1, y, 0.45 - (y - 1.77)], [0, y + 0.012, 0.465 - (y - 1.77)], [0.1, y, 0.45 - (y - 1.77)]], r: 0.009, color: fold });
+    }
+
+    // Regnbuefarvet propelkasket. Kasket, skygge og propel sidder på samme gruppe og drejer rundt sammen
+    const rainbow = ['#e5383b', '#ff8c1a', '#ffd92e', '#3fb950', '#22b8cf', '#2f6bff', '#8e44ec'];
+    const cap = kit.group({ at: [0, 1.8, 0.2], spin: { axis: 'y', speed: 6 } });
+    rainbow.forEach((color, i) => {
+      const deg = (i * 360) / rainbow.length;
+      const way = (deg * Math.PI) / 180;
+      kit.ball({ in: cap, r: 0.17, at: [Math.sin(way) * 0.13, 0.03, Math.cos(way) * 0.13], turn: [0, deg, 0], stretch: [0.8, 1, 0.9], color });
+      kit.ring({ in: cap, r: 0.25 + i * 0.022, thick: 0.014, arc: 110, at: [0, 0.02, 0], turn: [90, 0, 35], color });
+    });
+    kit.cylinder({ in: cap, r: 0.018, h: 0.14, at: [0, 0.24, 0], color: '#ffd92e' });
+    kit.ball({ in: cap, r: 0.04, at: [0, 0.31, 0], color: '#e5383b' });
+    for (const [i, color] of ['#e5383b', '#ffd92e', '#3fb950', '#2f6bff'].entries()) {
+      const way = (i * Math.PI) / 2;
+      kit.ball({ in: cap, r: 0.13, at: [Math.sin(way) * 0.16, 0.31, Math.cos(way) * 0.16], turn: [0, i * 90, 20], stretch: [0.45, 0.1, 1], color });
     }
 
     // Lugten
