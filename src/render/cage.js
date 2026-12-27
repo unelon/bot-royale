@@ -27,7 +27,7 @@ const sheet = (points, faces, meters) => {
   return g;
 };
 
-export function buildCage(map, mat) {
+export function buildCage(map, surface) {
   const g = new THREE.Group(),
     { R, far } = map,
     half = R * Math.tan(TURN),
@@ -40,20 +40,20 @@ export function buildCage(map, mat) {
     },
     ring = (a, b, m, y = 0.012) => add(new THREE.RingGeometry(a, b, 8, 1).rotateZ(TURN).rotateX(-Math.PI / 2), m, y);
   // måtten og kanten
-  add(new THREE.CylinderGeometry(far + 0.5, far - 1.5, 3, 8).rotateY(TURN), mat('#e9e4d6', { roughness: 0.9 }), -1.5);
-  add(new THREE.CylinderGeometry(far + 1, far + 1, 0.8, 8, 1, true).rotateY(TURN), mat('#d92f36', { side: THREE.DoubleSide }), -0.45);
-  const red = mat('#d92f36', FLAT),
-    line = mat('#cfc7b2', FLAT);
+  add(new THREE.CylinderGeometry(far + 0.5, far - 1.5, 3, 8).rotateY(TURN), surface('#e9e4d6', '#292e41', { roughness: 0.9 }), -1.5);
+  add(new THREE.CylinderGeometry(far + 1, far + 1, 0.8, 8, 1, true).rotateY(TURN), surface('#d92f36', '#912e44', { side: THREE.DoubleSide }), -0.45);
+  const red = surface('#d92f36', '#eb5560', FLAT),
+    line = surface('#cfc7b2', '#4b536b', FLAT);
   ring(far - 1.9, far - 0.5, red);
   for (const r of [20, 32]) ring(r - 0.14, r + 0.14, line);
   add(new THREE.RingGeometry(7.2, 8, 64).rotateX(-Math.PI / 2), red, 0.012);
-  add(new THREE.CircleGeometry(2.2, 8).rotateZ(TURN).rotateX(-Math.PI / 2), mat('#0a3442', FLAT), 0.012);
+  add(new THREE.CircleGeometry(2.2, 8).rotateZ(TURN).rotateX(-Math.PI / 2), surface('#0a3442', '#698aa2', FLAT), 0.012);
 
-  const steel = mat('#5d7883', { roughness: 0.35, metalness: 0.7 }),
-    pads = [mat('#d92f36', { roughness: 0.45 }), mat('#0a3442', { roughness: 0.45 })],
+  const steel = surface('#5d7883', '#51677e', { roughness: 0.35, metalness: 0.7 }),
+    pads = [surface('#d92f36', '#db4958', { roughness: 0.45 }), surface('#0a3442', '#244463', { roughness: 0.45 })],
     fence = mesh('#c9dde2', 0.9, 0.75),
     roof = mesh('#c9dde2', 2.4, 0.5),
-    beam = mat('#5d7883', { roughness: 0.35, metalness: 0.7, transparent: true }),
+    beam = surface('#5d7883', '#51677e', { roughness: 0.35, metalness: 0.7, transparent: true }),
     lids = [];
   for (let i = 0; i < 8; i++) {
     const side = new THREE.Group();

@@ -47,10 +47,26 @@ const home = el(
   left = el('<section class="mine panel"></section>', ui),
   right = el('<section class="folk panel"></section>', ui),
   drop = el('<div class="dropbar" hidden></div>', ui),
-  live = el('<div class="live"><div class="top"></div><ol class="list"></ol><ul class="feed"></ul><div class="log"></div><div class="cam"></div></div>', ui),
+  live = el('<div class="live"><div class="top"></div><ol class="list"></ol><ul class="feed"></ul><div class="log"></div><div class="cam"><div class="cam-actions"></div></div></div>', ui),
+  mapMode = el(
+    `<button class="map-mode" aria-keyshortcuts="M" title="Skift mellem lys og mørk bane (M)">
+      <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M20.8 14.1A9.2 9.2 0 0 1 9.9 3.2a9 9 0 1 0 10.9 10.9Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+      Mørk bane <kbd>M</kbd>
+    </button>`,
+    ui,
+  ),
   board = el('<section class="score" aria-label="Scoreboard" hidden></section>', ui),
   toast = el('<div class="toast" role="status"></div>', ui),
   veil = el('<div class="veil">Slip filen for at vælge den som din bot</div>', ui);
+const setDarkMap = (dark) => {
+  stage.setDarkMap(dark);
+  mapMode.setAttribute('aria-pressed', String(dark));
+};
+setDarkMap(keep.get('darkMap', '0') === '1');
+mapMode.onclick = () => {
+  setDarkMap(!stage.darkMap);
+  keep.set('darkMap', stage.darkMap ? '1' : '0');
+};
 const say = (t, bad) => {
   toast.textContent = t;
   toast.className = `toast on${bad ? ' bad' : ''}`;
@@ -61,6 +77,8 @@ const go = (s) => {
   if (screen === s) return;
   screen = s;
   document.body.dataset.screen = s;
+  mapMode.hidden = s === 'lobby';
+  (s === 'live' ? $('.cam', live) : ui).append(mapMode);
   const narrow = innerWidth < 900;
   stage.setSpots([]);
   pinned = tab = false;
@@ -237,7 +255,7 @@ const drawLive = () => {
   }
   const mine = show.bots.find((b) => b.owner === me),
     c = drive.on ? '' : `${watch ? `Følger ${esc(watch.spec.name)}. <button data-a="map">Vis hele banen</button>` : mine?.alive ? '<button data-a="own">Følg min bot</button>' : ''}${show.bots.length && !mine?.alive ? '<span>Du ser med. <kbd>←</kbd> <kbd>→</kbd> skifter bot</span>' : ''}${lob?.manual && mine?.alive ? '<span>Tryk <kbd>E</kbd> for at styre den selv</span>' : ''}<button data-a="score">Scoreboard <kbd>Tab</kbd></button>${boss() ? '<button data-a="stop">Afbryd kampen</button>' : ''}`;
-  if (c !== drawLive.c) $('.cam', live).innerHTML = drawLive.c = c;
+  if (c !== drawLive.c) $('.cam-actions', live).innerHTML = drawLive.c = c;
 };
 // drabet på én linje: hvem, med hvad, hvem
 const nameOf = (q) => `<b style="--c:${q.spec.color}">${esc(q.spec.name)}</b>`,
@@ -479,7 +497,9 @@ addEventListener('blur', () => (tab = false));
 // J starter kampen, og pilene skifter mellem botterne, når man ser med
 addEventListener('keydown', (e) => {
   if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('input:not([type=checkbox]),textarea')) return;
-  if (e.code === 'KeyJ' && screen === 'lobby') {
+  if (e.code === 'KeyM' && !mapMode.hidden) {
+    mapMode.click();
+  } else if (e.code === 'KeyJ' && screen === 'lobby') {
     e.preventDefault();
     net.send({ k: 'start' });
   } else if (screen === 'live' && !drive.on && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) step(e.code === 'ArrowRight' ? 1 : -1);

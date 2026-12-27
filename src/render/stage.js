@@ -20,6 +20,7 @@ export class Stage {
     this.cam = new THREE.PerspectiveCamera(46, 1, 0.1, 400);
     const pm = new THREE.PMREMGenerator(r);
     this.env = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.darkMap = false;
     this.arena = this.makeArena();
     this.shop = this.makeShop();
     this.scene = this.arena;
@@ -63,6 +64,12 @@ export class Stage {
     this.ground3d.traverse((o) => o.geometry?.dispose());
     this.arena.add((this.ground3d = this.makeGround()));
   }
+  // Skift kun banens egne farver. Lys, kamera og botternes materialer bevares.
+  setDarkMap(dark) {
+    this.darkMap = dark;
+    this.arena.background.set(dark ? '#081422' : SEA);
+    for (const [color, day, night] of this.mapColors) color.set(dark ? night : day);
+  }
   // så langt væk skal kameraet være for at vise hele banen
   whole(d) {
     return (d * this.map.far) / 42;
@@ -72,6 +79,12 @@ export class Stage {
     this.ground3d.userData.lid?.(Math.max(0, Math.min(1, k)));
   }
   makeGround() {
+    this.mapColors = [];
+    const surface = (day, night, options) => {
+      const m = mat(this.darkMap ? night : day, options);
+      this.mapColors.push([m.color, day, night]);
+      return m;
+    };
     const s = new THREE.Group(),
       { R, far, sides, boxes } = this.map,
       add = (g, m, y = 0) => {
@@ -85,31 +98,31 @@ export class Stage {
     shade.left = shade.bottom = -(far + 6);
     shade.right = shade.top = far + 6;
     shade.updateProjectionMatrix();
-    if (sides) s.add((s.userData.cage = buildCage(this.map, mat)));
+    if (sides) s.add((s.userData.cage = buildCage(this.map, surface)));
     else {
     // pladen
-    add(new THREE.CylinderGeometry(R + 0.5, R - 1.5, 3, 96), mat('#d3e3dd'), -1.5);
-    add(new THREE.CylinderGeometry(R + 0.9, R + 0.9, 0.7, 96, 1, true), mat('#ffc61a', { side: THREE.DoubleSide }), -0.5);
+    add(new THREE.CylinderGeometry(R + 0.5, R - 1.5, 3, 96), surface('#d3e3dd', '#203547'), -1.5);
+    add(new THREE.CylinderGeometry(R + 0.9, R + 0.9, 0.7, 96, 1, true), surface('#ffc61a', '#b37821', { side: THREE.DoubleSide }), -0.5);
     // buret: tremmer hele vejen rundt og en ring i toppen
-    const steel = mat('#8fb0b8', { roughness: 0.35, metalness: 0.6 }),
+    const steel = surface('#8fb0b8', '#527b94', { roughness: 0.35, metalness: 0.6 }),
       n = 96,
       bars = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.09, 0.09, 6, 8), steel, n),
       at = new THREE.Matrix4();
     for (let i = 0; i < n; i++) bars.setMatrixAt(i, at.makeTranslation(Math.cos((i / n) * Math.PI * 2) * (R + 0.2), 3, Math.sin((i / n) * Math.PI * 2) * (R + 0.2)));
     bars.castShadow = true;
     s.add(bars);
-    for (const y of [3, 6]) add(new THREE.TorusGeometry(R + 0.2, y === 6 ? 0.2 : 0.1, 8, 128).rotateX(Math.PI / 2), y === 6 ? mat('#ffc61a') : steel, y);
+    for (const y of [3, 6]) add(new THREE.TorusGeometry(R + 0.2, y === 6 ? 0.2 : 0.1, 8, 128).rotateX(Math.PI / 2), y === 6 ? surface('#ffc61a', '#f4b241') : steel, y);
     // malede streger, så man kan se afstand og retning
-    const paint = mat('#b4cdc6', { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    const paint = surface('#b4cdc6', '#39576b', { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     for (const r of [10, 20, 30]) add(new THREE.RingGeometry(r - 0.12, r + 0.12, 96).rotateX(-Math.PI / 2), paint, 0.01);
-    add(new THREE.RingGeometry(R - 1.1, R - 0.5, 96).rotateX(-Math.PI / 2), mat('#ffffff', { polygonOffset: true, polygonOffsetFactor: -2 }), 0.01);
+    add(new THREE.RingGeometry(R - 1.1, R - 0.5, 96).rotateX(-Math.PI / 2), surface('#ffffff', '#72a9bd', { polygonOffset: true, polygonOffsetFactor: -2 }), 0.01);
     for (let i = 0; i < 4; i++) add(new THREE.PlaneGeometry(0.24, R - 11.5).rotateX(-Math.PI / 2).translate(0, 0, 10 + (R - 11.5) / 2).rotateY((i * Math.PI) / 2 + Math.PI / 4), paint, 0.01);
     }
     s.userData.lid = s.userData.cage?.userData.lid;
-    const wall = mat('#23758a', { roughness: 0.55 }),
-      cap = mat('#f2f6f5'),
-      crate = mat('#ffc61a', { roughness: 0.5 }),
-      lid = mat('#e0a800');
+    const wall = surface('#23758a', '#16495c', { roughness: 0.55 }),
+      cap = surface('#f2f6f5', '#669aaf'),
+      crate = surface('#ffc61a', '#d99932', { roughness: 0.5 }),
+      lid = surface('#e0a800', '#ad691b');
     for (const b of boxes) {
       const g = new THREE.Mesh(new RoundedBoxGeometry(b.w, b.h, b.d, 2, 0.08), b.low ? crate : wall);
       g.position.set(b.x, b.h / 2, b.z);
