@@ -1,6 +1,7 @@
 // Not So Slow: en dreng på rulleskøjter med hue.
 // Han finder et våben, der ikke er en pistol. Så låser han sig fast på den første modstander,
 // jager og skyder, til modstanderen er død, og tager den næste.
+// Kan to eller flere ramme ham på samme tid, stikker han af og jager først igen bagefter.
 const LOW_HP = 60; // under det her bruger han førstehjælp, hvis han har noget
 const SMOKE_HP = 40; // under det her kaster han røg og heler i den, hvis han har førstehjælp
 const REACH = 1.8; // så tæt på skal man være for at samle op
@@ -11,7 +12,36 @@ const MAGNET = 12; // så langt rækker magneten
 const DANGER = 15; // så tæt på en modstander spurter han ikke
 const TRACK = 0.5; // sekunder, han følger en modstanders bevægelse tilbage
 const STEADY = 2; // højst så stor forskel i fart (meter i sekundet), når en modstander kører jævnt
+const FRESH = 3; // sekunder, en modstander tæller med, efter han sidst vidste, hvor den var
+const SECTOR = Math.PI / 4; // så langt til hver side tæller en modstander med i en flugtretning
 const LAP_POINTS = 8; // punkter på en omgang rundt på banen
+
+// Punktet bag en væg, set fra fjenden
+function behind(wall, enemy) {
+  const dx = wall.x - enemy.x;
+  const dz = wall.z - enemy.z;
+  const length = Math.hypot(dx, dz) || 1;
+  const out = Math.hypot(wall.w, wall.d) / 2 + 1;
+  return { x: wall.x + (dx / length) * out, z: wall.z + (dz / length) * out };
+}
+
+// Står væggen mellem a og b?
+function blocks(wall, a, b) {
+  let from = 0;
+  let to = 1;
+  for (const [axis, size] of [['x', wall.w], ['z', wall.d]]) {
+    const way = b[axis] - a[axis];
+    const low = wall[axis] - size / 2 - a[axis];
+    const high = wall[axis] + size / 2 - a[axis];
+    if (Math.abs(way) < 0.001) {
+      if (low > 0 || high < 0) return false;
+    } else {
+      from = Math.max(from, Math.min(low / way, high / way));
+      to = Math.min(to, Math.max(low / way, high / way));
+    }
+  }
+  return from <= to;
+}
 
 // Stedet lige ved siden af en væg, der er tættest på punktet
 function beside(wall, point) {
@@ -103,20 +133,19 @@ export default {
     kit.gun(0.72, 1.24, 0.16);
   },
 
-  drop() {
-    return { x: 0, z: 0 };
-  },
-
   start(me, map) {
     this.map = map;
     this.target = null; // id på den modstander, han er låst på
     this.known = {}; // hvor alle modstandere sidst var, set eller fundet med radar
+    this.guns = {}; // det våben, hver modstander sidst blev set med
     this.tracks = {}; // hvor hver modstander har været det seneste halve sekund
     this.victim = null; // id på den, han skyder på
     this.kills = me.kills;
     this.weapon = null; // hvor det våben ligger, han er på vej til
     this.skip = {}; // ting, han ikke kunne få fat i
     this.smoke = null; // den røg, han heler i
+    this.escape = null; // flugten fra flere modstandere: hvor han er på vej hen
+    this.stuckUntil = 0; // så længe kæmper han, fordi han ikke kunne komme væk
     this.side = 1; // hvilken vej han kører til siden
     this.turnedFrom = { x: me.x, z: me.z }; // hvor han sidst skiftede side
     this.wasBlocked = false;
@@ -147,7 +176,7 @@ export default {
         this.radarAnswer = answer;
         this.known = {};
         for (const b of world.radar) {
-          if (distance(me, b) > 1.5) this.known[b.id] = { id: b.id, x: b.x, z: b.z };
+          if (distance(me, b) > 1.5) this.known[b.id] = { id: b.id, x: b.x, z: b.z, time: world.time };
         }
       }
     }
@@ -157,7 +186,10 @@ export default {
       const gap = distance(me, this.known[id]);
       if ((gap < 4 && canSee(this.known[id])) || (id === String(this.target) && me.still > 7)) delete this.known[id];
     }
-    for (const e of world.enemies) this.known[e.id] = { id: e.id, x: e.x, z: e.z };
+    for (const e of world.enemies) {
+      this.known[e.id] = { id: e.id, x: e.x, z: e.z, time: world.time };
+      this.guns[e.id] = e.weapon;
+    }
 
     // Følg, hvordan hver modstander bevæger sig
     const tracks = {};
@@ -181,6 +213,13 @@ export default {
     };
 
     const others = Object.values(this.known).sort((a, b) => distance(me, a) - distance(me, b));
+
+    // Dem, der kan ramme ham nu: frit udsyn, og inden for rækkevidde af det våben, de sidst
+    // blev set med. Har han ikke set våbnet, regner han med pistolen, som alle har.
+    const threats = others.filter((e) => {
+      const gun = WEAPONS[this.guns[e.id]] || WEAPONS.pistol;
+      return world.time - e.time < FRESH && distance(me, e) <= gun.range && canSee(e);
+    });
 
     // ---- Hvilke våben er der? ----
 
@@ -261,13 +300,12 @@ export default {
 
     // Brug spurt til at komme hurtigere frem til ting, men aldrig mod en modstander.
     // Er radaren klar, bruger han den først.
+    const inTheWay = (point) =>
+      others.some((e) => distanceToPath(e, me, point) < Math.min(DANGER, distance(me, e) - 0.5));
     const speedUp = (point) => {
-      if (todo.use === 'magnet' || me.ready.radar || world.time - this.scanAt < 0.12) return;
+      if (todo.use || me.ready.radar || world.time - this.scanAt < 0.12) return;
       if (!me.ready.dash || distance(me, point) <= 7 || !canSee(point)) return;
-      const inTheWay = others.some(
-        (e) => distanceToPath(e, me, point) < Math.min(DANGER, distance(me, e) - 0.5),
-      );
-      if (!inTheWay) todo.use = { id: 'dash', x: point.x, z: point.z };
+      if (!inTheWay(point)) todo.use = { id: 'dash', x: point.x, z: point.z };
     };
 
     // En halv meter frem og tilbage på tværs af modstanderen, mens han kører videre.
@@ -317,12 +355,56 @@ export default {
       return lapPoint(lap.i, world, map);
     };
 
+    // Hvor mange modstandere han kender i retning af punktet
+    const crowd = (point) =>
+      others.filter((e) => {
+        const turn = angleTo(e) - angleTo(point);
+        return Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))) < SECTOR;
+      }).length;
+    // Hvor mange af dem, der er efter ham, der har frit udsyn til punktet
+    const exposed = (point) => threats.filter((e) => !map.walls.some((wall) => blocks(wall, e, point))).length;
+
+    // Flugten går i den retning, hvor der er færrest modstandere, og helst om bag en væg.
+    // Er der lige mange, vælger han stedet, der er langt fra dem og tæt på ham selv.
+    const escapeSpot = () => {
+      const walls = threats
+        .flatMap((e) => map.walls.map((wall) => behind(wall, e)))
+        .filter((p) => isSafe(p, world, map) && exposed(p) < 2);
+      const open = [0, 1, 2, 3, 4, 5, 6, 7]
+        .map((i) => ({ x: me.x + Math.cos((i * Math.PI) / 4) * 10, z: me.z + Math.sin((i * Math.PI) / 4) * 10 }))
+        .filter((p) => isSafe(p, world, map) && canSee(p));
+      const score = (p) => Math.min(...others.map((e) => distance(p, e))) - distance(me, p);
+      const pick = (spots) =>
+        spots
+          .filter((p) => distance(me, p) > 3 && !inTheWay(p))
+          .sort((a, b) => crowd(a) - crowd(b) || exposed(a) - exposed(b) || score(b) - score(a))[0];
+      return pick(walls) || pick(open) || null;
+    };
+
     // ---- Hvad gør han? ----
+
+    // Kan to eller flere ramme ham, dropper han jagten og stikker af. Han er først færdig, når
+    // han er fremme, og højst én kan ramme ham. Kan han ikke komme væk, kæmper han i 2 sekunder.
+    if (this.escape) {
+      const run = this.escape;
+      if (Math.hypot(me.vx, me.vz) > 1) run.moved = world.time;
+      const there = distance(me, run) < 1.5 || world.time - run.since > 5;
+      if (world.time - run.moved > 0.5) {
+        this.escape = null;
+        this.stuckUntil = world.time + 2;
+      } else if (there) this.escape = null;
+    }
+    if (!this.escape && threats.length > 1 && world.time >= this.stuckUntil) {
+      const spot = escapeSpot();
+      if (spot) this.escape = { x: spot.x, z: spot.z, since: world.time, moved: world.time };
+    }
+    if (!world.zone.inside || (this.escape && inStorm(this.escape))) this.escape = null;
 
     // Lås på den første modstander, han finder, til den er død eller ikke er til at finde
     if (me.kills > this.kills || !this.known[this.target]) this.target = null;
     this.kills = me.kills;
-    if (armed && this.target === null) {
+    if (this.escape) this.target = null;
+    else if (armed && this.target === null) {
       const first = world.enemies[0] || others.find((e) => !inStorm(e));
       if (first) this.target = first.id;
     }
@@ -352,6 +434,19 @@ export default {
     if (!world.zone.inside) {
       // Ud af stormen først
       skate(world.zone);
+    } else if (this.escape) {
+      // Væk fra dem: røg mellem ham og den nærmeste, og så spurt i flugtens retning
+      skate(this.escape);
+      if (todo.use === 'magnet') todo.use = me.ready.radar ? 'radar' : null;
+      if (me.ready.smoke && threats.length > 1) {
+        const near = threats[0];
+        const far = distance(me, near) || 1;
+        const step = Math.min(4, far) / far;
+        todo.use = { id: 'smoke', x: me.x + (near.x - me.x) * step, z: me.z + (near.z - me.z) * step };
+      } else {
+        const ahead = { x: me.x + todo.move.x * 7.5, z: me.z + todo.move.z * 7.5 };
+        if (isSafe(ahead, world, map)) speedUp(ahead);
+      }
     } else if (prey && !inStorm(prey)) {
       // Fuld hunt mode: lige efter modstanderen
       skate(prey);
@@ -389,7 +484,8 @@ export default {
       visiblePrey ||
       world.enemies[0];
     this.victim = victim ? victim.id : null;
-    if (victim) shoot(victim);
+    // På flugt skyder han kun på dem, han kan ramme. Ellers har han næsen forrest, for det er hurtigst.
+    if (victim && (!this.escape || canReach(victim))) shoot(victim);
     return todo;
   },
 };
