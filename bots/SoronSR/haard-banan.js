@@ -10,6 +10,8 @@ const AMMO_RANGE = 10;
 const DUEL_RANGE = 5; // så tæt på må sniper, rifle og nødvendigt liv afbryde en duel
 const LOW_AMMO = 0.2; // del af snipermagasinet, der er tilbage
 const SMOKE_TIME = 2; // så længe skyder den videre gennem røg
+const CLOSE_RANGE = 10; // så tæt på bruger den et af disse i stedet for sniperen
+const CLOSE = ['smg', 'shotgun', 'pistol'];
 const STORM_WARNING = 5; // sekunder før stormen flytter sig
 
 const rank = (id) => (BEST.includes(id) ? BEST.length - BEST.indexOf(id) : 0);
@@ -119,6 +121,8 @@ export default {
     this.side = random(0, 1) < 0.5 ? 1 : -1;
     this.turnAt = 0;
     this.lookAt = null;
+    this.heard = []; // skud, den lige har hørt
+    this.flank = null; // en skytte, den ikke kan se, og som er tættere på end modstanderen
     this.full = {};
     this.moveOnUntil = 0;
     this.stop = null; // punktet, den er på vej til langs stormens kant
@@ -195,15 +199,37 @@ export default {
     }
 
     // Hvem skyder på den? Træf og skud på vej peger tilbage mod skytten
+    this.heard = this.heard.filter((sound) => world.time - sound.time < 1);
+    for (const sound of world.sounds) {
+      // Helt tæt på kan det være dens egne skud
+      if (sound.distance > 1) this.heard.push({ angle: sound.angle, distance: sound.distance, time: world.time });
+    }
     for (const hit of world.hits) {
       this.blame(world, hit.angle);
       this.lookAt = { angle: hit.angle, until: world.time + 1.5 };
+      this.checkFlank(me, world, hit);
+    }
+    if (this.flank && world.time > this.flank.until) this.flank = null;
+    if (this.flank) {
+      // Nu kan den se skytten
+      const shooter = world.enemies.find((e) => angleGap(angleTo(e), this.flank.angle) < 0.4);
+      if (shooter) {
+        this.attackers[shooter.id] = world.time;
+        this.flank = null;
+      }
     }
     for (const shot of world.shots) {
       if (this.danger(me, shot)) this.blame(world, Math.atan2(-shot.vz, -shot.vx));
     }
 
     for (const w of me.weapons) this.full[w.id] = Math.max(this.full[w.id] ?? 0, w.ammo);
+  },
+
+  // Bliver den ramt fra en side, hvor den ingen ser, bruger den lyden til at høre, hvor langt væk skytten er
+  checkFlank(me, world, hit) {
+    if (!this.duel || world.enemies.some((e) => angleGap(angleTo(e), hit.angle) < 0.4)) return;
+    const sound = this.heard.filter((h) => angleGap(h.angle, hit.angle) < 0.5).sort((a, b) => a.distance - b.distance)[0];
+    if (sound && sound.distance < distance(me, this.duel)) this.flank = { angle: hit.angle, until: world.time + 1.5 };
   },
 
   blame(world, angle) {
@@ -232,10 +258,17 @@ export default {
 
   // ---------- Duel ----------
 
-  // Skyder flere på den, vælger den skytten med mindst HP
+  // I en duel vælger den den nærmeste, hvis andre også skyder på den.
+  // Uden for en duel vælger den skytten med mindst HP
   pickTarget(foes, shooters) {
+    const current = this.duel && foes.find((e) => e.id === this.duel.id);
+    const others = this.duel ? shooters.filter((e) => e.id !== this.duel.id) : [];
+    if (others.length) {
+      return (current ? [current, ...others] : others).reduce((a, b) => (b.distance < a.distance ? b : a));
+    }
+    if (current) return current;
     if (shooters.length) return shooters.reduce((a, b) => (b.hp < a.hp ? b : a));
-    return foes.find((e) => this.duel && e.id === this.duel.id) ?? foes[0] ?? null;
+    return foes[0] ?? null;
   },
 
   updateDuel(world, target, shooters) {
@@ -519,7 +552,12 @@ export default {
     const reach = (w) => !target || (WEAPONS[w.id]?.range ?? 0) >= target.distance;
     const sorted = me.weapons.filter(usable).sort((a, b) => rank(b.id) - rank(a.id));
     const loaded = sorted.filter((w) => w.ammo > 0);
-    const weapon = (fighting && (loaded.find(reach) ?? loaded[0])) || sorted[0];
+    let weapon = (fighting && (loaded.find(reach) ?? loaded[0])) || sorted[0];
+    const gap = target ? target.distance : this.duel ? distance(me, this.duel) : Infinity;
+    if (weapon?.id === 'sniper' && gap <= CLOSE_RANGE) {
+      const close = CLOSE.map((id) => sorted.find((w) => w.id === id)).filter(Boolean);
+      weapon = close.find((w) => w.ammo > 0) ?? close[0] ?? weapon;
+    }
 
     if (weapon && weapon.id !== me.weapon) act.weapon = weapon.id;
     else if (weapon && !me.reloading && (weapon.ammo === 0 || (!fighting && weapon.ammo < (this.full[weapon.id] ?? 0)))) {
@@ -533,6 +571,12 @@ export default {
       } else if (this.lookAt && world.time < this.lookAt.until) act.aim = this.lookAt.angle;
       else if (this.duel) act.aim = { x: this.duel.x, z: this.duel.z };
       else if (act.move) act.aim = Math.atan2(act.move.z, act.move.x) + Math.sin(world.time * 2) * 0.8;
+      return;
+    }
+
+    // En nærmere skytte, den ikke kan se endnu: vend sig mod ham først
+    if (this.flank) {
+      act.aim = this.flank.angle;
       return;
     }
 
