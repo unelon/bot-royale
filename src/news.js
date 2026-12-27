@@ -41,6 +41,16 @@ export const GAME = [
 // joke er en sjov tekst om botten, og add er det, der er kommet til. Gør grin med botten, aldrig med den, der har lavet den.
 export const NEWS = [
   {
+    v: '0.1.117',
+    day: '27. december 2026',
+    L: [
+      { name: 'Skattefar', color: '#9fb4bd', joke: 'Hed Straffefar før. Nu kommer han efter dig med propelkasket og restskat.', add: 'Nyt navn og en regnbuefarvet propelkasket, der drejer rundt.' },
+      { name: 'Bobsvin', color: '#1f9d3a', joke: 'Ølhat, laserøjne og cigar. Laserne virker ikke, men det gør cigaren.', add: 'Laserøjne, en tændt cigar og opdateret.' },
+      { name: 'Hård Banan', color: '#ffd92e', joke: 'Har fået ører. En banan, der lytter, er stadig en banan.', add: 'Hører, hvor skytten er, og lægger sniperen væk tæt på.' },
+      { name: 'Not So Slow', color: '#3fa34d', joke: 'Er modig, lige til der kommer to. Så skal han pludselig hjem.', add: 'Stikker af, når flere kan ramme ham på én gang.' },
+    ],
+  },
+  {
     v: '0.1.108',
     day: '27. december 2026',
     L: [
